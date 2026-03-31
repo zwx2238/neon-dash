@@ -38,20 +38,23 @@ class Game {
         const windowWidth = window.innerWidth;
         const windowHeight = window.innerHeight;
 
-        const isMobile = windowWidth <= 768 && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+        const isTouchDevice = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+        const isSmallScreen = Math.min(windowWidth, windowHeight) <= 768;
+        const isMobile = isTouchDevice && isSmallScreen;
         const editorOverlay = document.getElementById('editor-overlay');
         const isEditor = editorOverlay && !editorOverlay.classList.contains('hidden');
 
         // Dynamically compute safe margins so UI doesn't overlap canvas
+        // HUD is overlaid on canvas, so padding only needs to account for controls
         let paddingX = 0;
-        let paddingY = 160; // 80px safe headroom for HUD + 80px bottom
+        let paddingY = 80; // Desktop: modest headroom
 
         if (isEditor) {
             paddingX = isMobile ? 0 : 360; // 180px safe space per side for Editor Tools
             paddingY = isMobile ? 80 : 60; // Minimal top padding, no HUD
         } else if (isMobile) {
             paddingX = 0;
-            paddingY = 60; // Maximize canvas space on mobile
+            paddingY = 40; // Minimize padding to maximize game area
         }
 
         const maxCanvasWidth = Math.max(windowWidth - paddingX, 100);
