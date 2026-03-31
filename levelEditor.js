@@ -97,9 +97,12 @@ class LevelEditor {
 
         const touch = e.touches[0];
         const rect = this.game.canvas.getBoundingClientRect();
+        const scale = this.game.renderScale;
+        const oX = this.game.gridOffsetX;
+        const oY = this.game.gridOffsetY;
 
-        const x = Math.floor((touch.clientX - rect.left) / (rect.width / this.width));
-        const y = Math.floor((touch.clientY - rect.top) / (rect.height / this.height));
+        const x = Math.floor((touch.clientX - rect.left - oX) / (TILE_SIZE * scale));
+        const y = Math.floor((touch.clientY - rect.top - oY) / (TILE_SIZE * scale));
 
         this.cursorX = x;
         this.cursorY = y;
@@ -122,9 +125,12 @@ class LevelEditor {
 
         const touch = e.touches[0];
         const rect = this.game.canvas.getBoundingClientRect();
+        const scale = this.game.renderScale;
+        const oX = this.game.gridOffsetX;
+        const oY = this.game.gridOffsetY;
 
-        const x = Math.floor((touch.clientX - rect.left) / (rect.width / this.width));
-        const y = Math.floor((touch.clientY - rect.top) / (rect.height / this.height));
+        const x = Math.floor((touch.clientX - rect.left - oX) / (TILE_SIZE * scale));
+        const y = Math.floor((touch.clientY - rect.top - oY) / (TILE_SIZE * scale));
 
         this.cursorX = x;
         this.cursorY = y;
@@ -345,9 +351,12 @@ class LevelEditor {
         if (this.game.state !== STATE.EDITOR) return;
 
         const rect = this.game.canvas.getBoundingClientRect();
+        const scale = this.game.renderScale;
+        const oX = this.game.gridOffsetX;
+        const oY = this.game.gridOffsetY;
 
-        const x = Math.floor((e.clientX - rect.left) / (rect.width / this.width));
-        const y = Math.floor((e.clientY - rect.top) / (rect.height / this.height));
+        const x = Math.floor((e.clientX - rect.left - oX) / (TILE_SIZE * scale));
+        const y = Math.floor((e.clientY - rect.top - oY) / (TILE_SIZE * scale));
 
         this.cursorX = x;
         this.cursorY = y;
@@ -368,9 +377,12 @@ class LevelEditor {
         if (this.game.state !== STATE.EDITOR) return;
 
         const rect = this.game.canvas.getBoundingClientRect();
+        const scale = this.game.renderScale;
+        const oX = this.game.gridOffsetX;
+        const oY = this.game.gridOffsetY;
 
-        const x = Math.floor((e.clientX - rect.left) / (rect.width / this.width));
-        const y = Math.floor((e.clientY - rect.top) / (rect.height / this.height));
+        const x = Math.floor((e.clientX - rect.left - oX) / (TILE_SIZE * scale));
+        const y = Math.floor((e.clientY - rect.top - oY) / (TILE_SIZE * scale));
 
         this.cursorX = x;
         this.cursorY = y;

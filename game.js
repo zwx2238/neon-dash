@@ -62,31 +62,41 @@ class Game {
         const scale = Math.min(scaleX, scaleY);
         const dpr = window.devicePixelRatio || 1;
 
-        // Physical render resolution for crisp vectors (Rocks, Diamonds)
-        this.canvas.width = Math.floor(this.width * scale * dpr);
-        this.canvas.height = Math.floor(this.height * scale * dpr);
+        // Store scale and offset for draw methods
+        this.renderScale = scale;
+        this.dpr = dpr;
 
-        // CSS physical bounds
+        // Canvas fills the entire viewport for full-screen background
+        this.canvas.width = Math.floor(windowWidth * dpr);
+        this.canvas.height = Math.floor(windowHeight * dpr);
+
         this.canvas.style.position = 'absolute';
-        this.canvas.style.left = '50%';
-        this.canvas.style.top = '50%';
-        this.canvas.style.width = `${this.width * scale}px`;
-        this.canvas.style.height = `${this.height * scale}px`;
-        this.canvas.style.transform = `translate(-50%, -50%)`;
+        this.canvas.style.left = '0';
+        this.canvas.style.top = '0';
+        this.canvas.style.width = `${windowWidth}px`;
+        this.canvas.style.height = `${windowHeight}px`;
+        this.canvas.style.transform = 'none';
 
-        // Scale internal logical context so coordinates remain native (1280x70)
+        // Grid rendering offset (centered in viewport)
+        this.gridOffsetX = (windowWidth - this.width * scale) / 2;
+        this.gridOffsetY = (windowHeight - this.height * scale) / 2;
+
+        // Viewport dimensions for background rendering
+        this.viewportWidth = windowWidth;
+        this.viewportHeight = windowHeight;
+
+        // Context: reset transform each frame in draw(), not here
         if (this.ctx) {
-            this.ctx.scale(scale * dpr, scale * dpr);
-            this.ctx.imageSmoothingEnabled = false; // keeps straight lines crisp
+            this.ctx.imageSmoothingEnabled = false;
         }
 
+        // UI layer covers full viewport at 1:1 scale
         uiLayer.style.position = 'absolute';
-        uiLayer.style.left = '50%';
-        uiLayer.style.top = '50%';
-        // Use exact un-padded viewport bounds with reverse scaling
-        uiLayer.style.width = `${windowWidth / scale}px`;
-        uiLayer.style.height = `${windowHeight / scale}px`;
-        uiLayer.style.transform = `translate(-50%, -50%) scale(${scale})`;
+        uiLayer.style.left = '0';
+        uiLayer.style.top = '0';
+        uiLayer.style.width = `${windowWidth}px`;
+        uiLayer.style.height = `${windowHeight}px`;
+        uiLayer.style.transform = 'none';
     }
 
     // ── Canvas Setup ──────────────────────────────────────────────────
@@ -95,6 +105,14 @@ class Game {
         this.ctx = this.canvas.getContext('2d');
         this.width = GRID_WIDTH * TILE_SIZE;
         this.height = GRID_HEIGHT * TILE_SIZE;
+
+        // Viewport rendering properties (set properly in resize())
+        this.renderScale = 1;
+        this.dpr = window.devicePixelRatio || 1;
+        this.gridOffsetX = 0;
+        this.gridOffsetY = 0;
+        this.viewportWidth = window.innerWidth;
+        this.viewportHeight = window.innerHeight;
 
         // Resize canvas to fit grid
         this.canvas.width = this.width;
@@ -221,12 +239,14 @@ class Game {
 
     // ── Visual Effects (Stars & Menu Particles) ─────────────────────
     initVisualEffects() {
-        // Background Stars
+        // Background Stars (viewport-scale, spread across entire screen)
         this.stars = [];
+        const sw = this.viewportWidth || window.innerWidth;
+        const sh = this.viewportHeight || window.innerHeight;
         for (let i = 0; i < 100; i++) {
             this.stars.push({
-                x: Math.random() * this.width,
-                y: Math.random() * this.height,
+                x: Math.random() * sw,
+                y: Math.random() * sh,
                 size: Math.random() * 2,
                 speed: Math.random() * 0.5 + 0.1
             });
@@ -958,9 +978,9 @@ class Game {
 
         this.stars.forEach(star => {
             star.y += star.speed;
-            if (star.y > this.height) {
+            if (star.y > this.viewportHeight) {
                 star.y = 0;
-                star.x = Math.random() * this.width;
+                star.x = Math.random() * this.viewportWidth;
             }
         });
 
@@ -1425,55 +1445,77 @@ class Game {
     }
 
     draw() {
+        const ctx = this.ctx;
+        const dpr = this.dpr;
+        const scale = this.renderScale;
+        const oX = this.gridOffsetX;
+        const oY = this.gridOffsetY;
+        const vw = this.viewportWidth;
+        const vh = this.viewportHeight;
+
+        // ── Reset transform & clear full viewport ────────────────────
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = this.currentTheme.background;
+        ctx.fillRect(0, 0, vw, vh);
+
+        // ── Editor: delegate with grid transform ─────────────────────
         if (this.state === STATE.EDITOR) {
-            this.levelEditor.draw(this.ctx);
+            ctx.save();
+            ctx.translate(oX, oY);
+            ctx.scale(scale, scale);
+            this.levelEditor.draw(ctx);
+            ctx.restore();
             return;
         }
 
-        this.ctx.fillStyle = this.currentTheme.background;
-        this.ctx.fillRect(0, 0, this.width, this.height);
+        // ── Stars (viewport scale) ───────────────────────────────────
+        ctx.fillStyle = '#ffffff';
+        this.stars.forEach(star => {
+            ctx.globalAlpha = Math.random() * 0.5 + 0.3;
+            ctx.fillRect(star.x, star.y, star.size, star.size);
+        });
+        ctx.globalAlpha = 1.0;
 
-        // Draw Menu Particles
+        // ── Menu Particles (viewport scale) ──────────────────────────
         if (this.state === STATE.MENU) {
+            // Set up grid-like transform for particle rendering (they use TILE_SIZE coords)
+            ctx.save();
+            ctx.translate(oX, oY);
+            ctx.scale(scale, scale);
             this.menuParticles.forEach(p => {
-                this.ctx.save();
-                this.ctx.translate(p.x + TILE_SIZE / 2, p.y + TILE_SIZE / 2);
-                this.ctx.rotate(p.rotation);
-                this.ctx.scale(p.scale, p.scale);
-                this.ctx.translate(-(p.x + TILE_SIZE / 2), -(p.y + TILE_SIZE / 2));
+                ctx.save();
+                ctx.translate(p.x + TILE_SIZE / 2, p.y + TILE_SIZE / 2);
+                ctx.rotate(p.rotation);
+                ctx.scale(p.scale, p.scale);
+                ctx.translate(-(p.x + TILE_SIZE / 2), -(p.y + TILE_SIZE / 2));
 
-                // Draw slightly faded
-                this.ctx.globalAlpha = 1.0;
+                ctx.globalAlpha = 1.0;
                 if (p.type === TYPES.DIAMOND) {
                     this.drawDiamond(p.x, p.y);
                 } else {
                     this.drawRock(p.x, p.y);
                 }
-                this.ctx.globalAlpha = 1.0;
-                this.ctx.restore();
+                ctx.globalAlpha = 1.0;
+                ctx.restore();
             });
+            ctx.restore();
+            return;
         }
 
-        // Flash Background if Exit just opened
+        // ── Flash Background if Exit just opened ─────────────────────
         if (this.flashTimer > 0) {
-            this.ctx.fillStyle = '#ffffff';
-            this.ctx.fillRect(0, 0, this.width, this.height);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, vw, vh);
         }
 
-        this.ctx.fillStyle = '#ffffff';
-        this.stars.forEach(star => {
-            this.ctx.globalAlpha = Math.random() * 0.5 + 0.3;
-            this.ctx.fillRect(star.x, star.y, star.size, star.size);
-        });
-        this.ctx.globalAlpha = 1.0;
-
-        if (this.state === STATE.MENU) return;
-
+        // ── Grid rendering (with offset + scale) ─────────────────────
         const shakeX = this.shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
         const shakeY = this.shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
 
-        this.ctx.save();
-        this.ctx.translate(shakeX, shakeY);
+        ctx.save();
+        ctx.translate(oX, oY);
+        ctx.scale(scale, scale);
+        ctx.translate(shakeX, shakeY);
 
         for (let y = 0; y < GRID_HEIGHT; y++) {
             if (!this.grid[y]) continue;
@@ -1495,15 +1537,15 @@ class Game {
             const px = bomb.x * TILE_SIZE;
             const py = bomb.y * TILE_SIZE;
             const flash = Math.floor(this.globalTime / 100) % 2 === 0;
-            this.ctx.fillStyle = flash ? '#ff0000' : '#ffffff';
-            this.ctx.beginPath();
-            this.ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE / 2, TILE_SIZE / 2 - 6, 0, Math.PI * 2);
-            this.ctx.fill();
-            this.ctx.fillStyle = '#ffff00';
-            this.ctx.fillRect(px + TILE_SIZE / 2 - 1, py + 2, 2, 6);
+            ctx.fillStyle = flash ? '#ff0000' : '#ffffff';
+            ctx.beginPath();
+            ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE / 2, TILE_SIZE / 2 - 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffff00';
+            ctx.fillRect(px + TILE_SIZE / 2 - 1, py + 2, 2, 6);
         });
 
-        this.particles.forEach(p => p.draw(this.ctx));
+        this.particles.forEach(p => p.draw(ctx));
 
         // Tutorial Visual Overlay - Visual hints for new players
         if (gameSettings.tutorialEnabled && !gameSettings.tutorialCompleted && this.state === STATE.PLAYING) {
@@ -1515,57 +1557,57 @@ class Game {
             this.revealMapTimer -= 16; // Approx decrement per frame (60fps)
             const alpha = Math.min(1, this.revealMapTimer / 500); // Fade out last 0.5s
 
-            this.ctx.save();
-            this.ctx.globalAlpha = alpha;
-            this.ctx.lineWidth = 3;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.lineWidth = 3;
 
             for (let y = 0; y < GRID_HEIGHT; y++) {
                 for (let x = 0; x < GRID_WIDTH; x++) {
                     const type = this.grid[y][x];
                     if (type === TYPES.DIAMOND) {
-                        this.ctx.strokeStyle = '#00ffff';
-                        this.ctx.beginPath();
-                        this.ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2 + 5, 0, Math.PI * 2);
-                        this.ctx.stroke();
+                        ctx.strokeStyle = '#00ffff';
+                        ctx.beginPath();
+                        ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2 + 5, 0, Math.PI * 2);
+                        ctx.stroke();
                     } else if (type === TYPES.ENEMY) {
-                        this.ctx.strokeStyle = '#ff0000';
-                        this.ctx.beginPath();
-                        this.ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2 + 5, 0, Math.PI * 2);
-                        this.ctx.stroke();
+                        ctx.strokeStyle = '#ff0000';
+                        ctx.beginPath();
+                        ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 2 + 5, 0, Math.PI * 2);
+                        ctx.stroke();
                         // Draw line to enemy
-                        this.ctx.lineWidth = 1;
-                        this.ctx.beginPath();
-                        this.ctx.moveTo(this.player.x * TILE_SIZE + TILE_SIZE / 2, this.player.y * TILE_SIZE + TILE_SIZE / 2);
-                        this.ctx.lineTo(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2);
-                        this.ctx.stroke();
-                        this.ctx.lineWidth = 3;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(this.player.x * TILE_SIZE + TILE_SIZE / 2, this.player.y * TILE_SIZE + TILE_SIZE / 2);
+                        ctx.lineTo(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2);
+                        ctx.stroke();
+                        ctx.lineWidth = 3;
                     }
                 }
             }
-            this.ctx.restore();
+            ctx.restore();
         }
 
         // Demo Mode Overlay
         if (this.state === STATE.DEMO) {
-            this.ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-            this.ctx.fillRect(0, 0, this.width, this.height);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.fillRect(0, 0, this.width, this.height);
 
-            this.ctx.save();
-            this.ctx.shadowColor = '#00ffff';
-            this.ctx.shadowBlur = 20;
-            this.ctx.fillStyle = '#ffffff';
-            this.ctx.font = '40px Orbitron';
-            this.ctx.textAlign = 'center';
-            this.ctx.fillText(t('demo.title'), this.width / 2, this.height / 2);
+            ctx.save();
+            ctx.shadowColor = '#00ffff';
+            ctx.shadowBlur = 20;
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '40px Orbitron';
+            ctx.textAlign = 'center';
+            ctx.fillText(t('demo.title'), this.width / 2, this.height / 2);
 
-            this.ctx.font = '20px Orbitron';
-            this.ctx.shadowBlur = 0;
-            this.ctx.fillStyle = '#cccccc';
+            ctx.font = '20px Orbitron';
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#cccccc';
 
             if (Math.floor(Date.now() / 500) % 2 === 0) {
-                this.ctx.fillText(t('demo.pressAnyKey'), this.width / 2, this.height / 2 + 40);
+                ctx.fillText(t('demo.pressAnyKey'), this.width / 2, this.height / 2 + 40);
             }
-            this.ctx.restore();
+            ctx.restore();
         }
 
         // Environmental Effect: Dark Zone
@@ -1574,31 +1616,31 @@ class Game {
             const py = this.player.y * TILE_SIZE + TILE_SIZE / 2;
             const r = this.lightRadius * TILE_SIZE;
 
-            const gradient = this.ctx.createRadialGradient(px, py, r * 0.5, px, py, r * 1.5);
+            const gradient = ctx.createRadialGradient(px, py, r * 0.5, px, py, r * 1.5);
             gradient.addColorStop(0, 'rgba(0,0,0,0)');
             gradient.addColorStop(0.6, 'rgba(0,0,0,0.7)');
             gradient.addColorStop(1, 'rgba(0,0,0,0.95)');
 
-            this.ctx.fillStyle = gradient;
-            this.ctx.fillRect(0, 0, this.width, this.height);
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, this.width, this.height);
         }
 
         // Environmental Effect: Freeze
         if (this.envEffects.freeze && this.state === STATE.PLAYING) {
             // Blue overlay
-            this.ctx.fillStyle = 'rgba(100, 180, 255, 0.08)';
-            this.ctx.fillRect(0, 0, this.width, this.height);
+            ctx.fillStyle = 'rgba(100, 180, 255, 0.08)';
+            ctx.fillRect(0, 0, this.width, this.height);
 
             // Snowflakes
-            this.ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
             this.snowflakes.forEach(s => {
-                this.ctx.beginPath();
-                this.ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
-                this.ctx.fill();
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+                ctx.fill();
             });
         }
 
-        this.ctx.restore();
+        ctx.restore(); // End grid transform
     }
 
     drawTile(x, y, type) {
